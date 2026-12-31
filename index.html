@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="動作比較アプリ">
+  <title>動作比較アプリ</title>
+  <style>
+    /* ==========================================================================
+       デザイン変数・基本リセット・フォント設定
+       ========================================================================== */
+    :root {
+      --bg-app: #f1f5f9;
+      --bg-panel: #ffffff;
+      --bg-video: #0f172a;
+      --text-main: #0f172a;
+      --text-sub: #475569;
+      --border-color: #cbd5e1;
+      --accent-1: #0284c7;      /* 画面1：視認性の高いブルー */
+      --accent-2: #059669;      /* 画面2：比較しやすいエメラルドグリーン */
+      --btn-active: #1e293b;
+      --btn-active-text: #ffffff;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    }
+
+    /* ==========================================================================
+       全体レイアウト（上下左右に約0.5cmのゆとり＋JSで実測高さに1px単位で自動フィット）
+       ========================================================================== */
+    .app-container {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      padding: 18px;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    /* ==========================================================================
+       比較エリア（左右均等2カラム）
+       ========================================================================== */
+    .comparison-area {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .video-card {
+      background: var(--bg-panel);
+      border: 2px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .video-card[data-slot="1"] { border-top: 4px solid var(--accent-1); }
+    .video-card[data-slot="2"] { border-top: 4px solid var(--accent-2); }
+
+    /* 動画・画像表示ビューポート（ピンチ・パン操作対象） */
+    .video-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background: var(--bg-video);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      user-select: none;
+    }
+
+    /* 四隅のフローティングUI */
+    .overlay-top-left {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      color: #ffffff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      pointer-events: none;
+    }
+
+    .slot-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    [data-slot="1"] .slot-dot { background: #38bdf8; }
+    [data-slot="2"] .slot-dot { background: #34d399; }
+
+    .zoom-indicator {
+      font-size: 11px;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.18);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .overlay-top-right {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-floating {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(4px);
+      color: #ffffff;
+      cursor: pointer;
+    }
+    .btn-floating:active {
+      background: rgba(51, 65, 85, 0.95);
+      transform: scale(0.96);
+    }
+
+    .media-element {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform-origin: center center;
+      will-change: transform;
+      display: none;
+    }
+
+    /* 未読み込み時のタッチ選択オーバーレイ */
+    .empty-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: #f8fafc;
+      cursor: pointer;
+      padding: 16px;
+      text-align: center;
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+      transition: background 0.15s;
+    }
+    .empty-placeholder:active {
+      background: #334155;
+    }
+
+    .placeholder-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .btn-camera-launch {
+      margin-top: 6px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      background: rgba(2, 132, 199, 0.25);
+      color: #e0f2fe;
+      font-size: 13px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    [data-slot="2"] .btn-camera-launch {
+      border-color: rgba(52, 211, 153, 0.5);
+      background: rgba(5, 150, 105, 0.25);
+      color: #d1fae5;
+    }
+    .btn-camera-launch:active {
+      transform: scale(0.96);
+      background: rgba(2, 132, 199, 0.45);
+    }
+
+    /* ドラッグオーバー時の視覚フィードバック（レイアウトサイズ不変） */
+    .video-viewport.drag-over {
+      box-shadow: inset 0 0 0 3px #38bdf8;
+    }
+    [data-slot="2"] .video-viewport.drag-over {
+      box-shadow: inset 0 0 0 3px #34d399;
+    }
+
+    .plus-circle {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 2px dashed #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: 400;
+      color: #38bdf8;
+      margin-bottom: 2px;
+    }
+    [data-slot="2"] .plus-circle { color: #34d399; }
+
+    .placeholder-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .placeholder-sub {
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    /* 操作ガイドバッジ */
+    .gesture-hint {
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      background: rgba(15, 23, 42, 0.68);
+      color: #e2e8f0;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      pointer-events: none;
+      display: none;
+    }
+
+    /* ==========================================================================
+       コントロールパネル（画像表示時は自動ロック表示／カメラ時はLIVE操作バー）
+       ========================================================================== */
+    .controls-panel {
+      padding: 5px 8px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      transition: opacity 0.2s;
+    }
+
+    .controls-panel.is-image-mode {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    /* カメラモード時のコントロールレイアウト */
+    .video-controls-group,
+    .camera-controls-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .camera-controls-group {
+      display: none;
+      justify-content: space-between;
+    }
+    .controls-panel.is-camera-mode .video-controls-group {
+      display: none;
+    }
+    .controls-panel.is-camera-mode .camera-controls-group {
+      display: flex;
+    }
+
+    .camera-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #dc2626;
+      background: #fee2e2;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .camera-live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #dc2626;
+      animation: pulseLive 1.4s infinite;
+    }
+    @keyframes pulseLive {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .camera-btn-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .btn-camera-stop {
+      background: #ef4444;
+      color: #ffffff;
+      border-color: #ef4444;
+    }
+    .btn-camera-stop:active {
+      background: #dc2626;
+    }
+
+    .btn-record {
+      background: #ffffff;
+      color: #dc2626;
+      border-color: #fca5a5;
+    }
+    .btn-record.is-recording {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #dc2626;
+      animation: pulseRecBtn 1.2s infinite;
+    }
+    @keyframes pulseRecBtn {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+      50% { box-shadow: 0 0 0 5px rgba(220, 38, 38, 0); }
+    }
+
+    /* 録画完了後の保存・比較アクションオーバーレイ */
+    .record-result-banner {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .record-result-banner.show {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .record-result-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .record-result-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .btn-rec-action {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: none;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-rec-save {
+      background: #0284c7;
+      color: #ffffff;
+    }
+    .btn-rec-load {
+      background: #059669;
+      color: #ffffff;
+    }
+    .btn-rec-dismiss {
+      background: rgba(255, 255, 255, 0.18);
+      color: #e2e8f0;
+    }
+
+    .time-text {
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-sub);
+      min-width: 66px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .seek-slider {
+      flex: 1;
+      min-width: 60px;
+      height: 28px;
+      -webkit-appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    .seek-slider::-webkit-slider-runnable-track {
+      height: 8px;
+      background: #cbd5e1;
+      border-radius: 999px;
+    }
+    .seek-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--text-main);
+      border: 3px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      margin-top: -7px;
+    }
+    [data-slot="1"] .seek-slider::-webkit-slider-thumb { background: var(--accent-1); }
+    [data-slot="2"] .seek-slider::-webkit-slider-thumb { background: var(--accent-2); }
+
+    .ctrl-btn {
+      height: 34px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: #ffffff;
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .ctrl-btn:active {
+      transform: scale(0.96);
+      background: #e2e8f0;
+    }
+
+    .btn-play {
+      min-width: 72px;
+      background: var(--text-main);
+      color: #ffffff;
+      border-color: var(--text-main);
+    }
+    [data-slot="1"] .btn-play { background: var(--accent-1); border-color: var(--accent-1); }
+    [data-slot="2"] .btn-play { background: var(--accent-2); border-color: var(--accent-2); }
+    .btn-play:active { opacity: 0.85; }
+
+    .ctrl-btn.active {
+      background: var(--btn-active);
+      color: var(--btn-active-text);
+      border-color: var(--btn-active);
+    }
+
+    /* ==========================================================================
+       下部：振り返り入力エリア
+       ========================================================================== */
+    .reflection-area {
+      flex: 0 0 auto;
+      background: var(--bg-panel);
+      border: 2px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 5px 10px 6px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .reflection-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .reflection-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .btn-help-mini {
+      background: #f1f5f9;
+      border: 1px solid var(--border-color);
+      color: var(--text-sub);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .btn-help-mini:active {
+      background: #e2e8f0;
+    }
+
+    .reflection-textarea {
+      width: 100%;
+      height: 48px;
+      resize: none;
+      border: 1px solid #cbd5e1;
+      border-radius: var(--radius-md);
+      padding: 5px 10px;
+      font-size: 15px;
+      line-height: 1.35;
+      color: var(--text-main);
+      background: #f8fafc;
+      font-family: inherit;
+    }
+    .reflection-textarea:focus {
+      outline: none;
+      border-color: var(--accent-1);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+    }
+
+    /* ==========================================================================
+       iPad mini など画面の縦幅がコンパクトな端末向けの自動高さ最適化
+       ========================================================================== */
+    @media (max-height: 680px) {
+      .app-container {
+        padding: 14px 16px;
+        gap: 6px;
+      }
+      .comparison-area {
+        gap: 8px;
+      }
+      .controls-panel {
+        padding: 3px 6px;
+        gap: 4px;
+      }
+      .ctrl-btn {
+        height: 30px;
+        padding: 0 7px;
+        font-size: 11px;
+      }
+      .btn-play {
+        min-width: 64px;
+      }
+      .time-text {
+        font-size: 10px;
+        min-width: 58px;
+      }
+      .reflection-area {
+        padding: 4px 8px;
+        gap: 3px;
+      }
+      .reflection-title {
+        font-size: 12px;
+      }
+      .reflection-textarea {
+        height: 40px;
+        padding: 3px 8px;
+        font-size: 14px;
+        line-height: 1.3;
+      }
+      .plus-circle {
+        width: 46px;
+        height: 46px;
+        font-size: 26px;
+      }
+    }
+
+    @media (max-height: 560px) {
+      .reflection-textarea {
+        height: 34px;
+        font-size: 13px;
+      }
+      .ctrl-btn {
+        height: 28px;
+      }
+    }
+
+    /* ==========================================================================
+       モーダル & トースト通知
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      background: #ffffff;
+      border-radius: var(--radius-lg);
+      max-width: 560px;
+      width: 100%;
+      padding: 20px 24px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    }
+    .modal-card h2 {
+      font-size: 18px;
+      margin-bottom: 12px;
+      color: var(--text-main);
+    }
+    .modal-list {
+      padding-left: 20px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--text-sub);
+      margin-bottom: 16px;
+    }
+    .modal-list strong { color: var(--text-main); }
+    .modal-close-btn {
+      width: 100%;
+      height: 42px;
+      background: var(--text-main);
+      color: #ffffff;
+      border: none;
+      border-radius: var(--radius-md);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .toast-msg {
+      position: fixed;
+      top: 44px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.9);
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      z-index: 200;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast-msg.show { opacity: 1; }
+
+    /* タッチ端末（iPadなど）の縦向き時のみ警告を表示し、PCの半面（縦長ウィンドウ）では通常表示にする */
+    @media (orientation: portrait) and (pointer: coarse) {
+      .portrait-warning {
+        display: flex !important;
+      }
+    }
+    .portrait-warning {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #0f172a;
+      color: #ffffff;
+      z-index: 300;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 12px;
+    }
+
+    /* パソコンの半面表示など横幅が狭いウィンドウ時のコンパクト最適化 */
+    @media (max-width: 720px) {
+      .app-container {
+        padding: 10px;
+        gap: 6px;
+      }
+      .comparison-area {
+        gap: 6px;
+      }
+      .overlay-top-left {
+        top: 6px;
+        left: 6px;
+        padding: 3px 7px;
+        font-size: 11px;
+        gap: 4px;
+      }
+      .overlay-top-right {
+        top: 6px;
+        right: 6px;
+        gap: 4px;
+      }
+      .btn-floating {
+        font-size: 10px;
+        padding: 4px 7px;
+      }
+      .placeholder-title {
+        font-size: 13px;
+      }
+      .placeholder-sub {
+        font-size: 11px;
+      }
+      .controls-panel {
+        flex-wrap: wrap;
+        padding: 4px 6px;
+        gap: 4px;
+      }
+      .video-controls-group {
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .seek-slider {
+        order: -1;
+        flex-basis: 100%;
+        height: 22px;
+      }
+      .btn-play {
+        min-width: 58px;
+      }
+      .ctrl-btn {
+        height: 28px;
+        padding: 0 6px;
+        font-size: 11px;
+      }
+      .time-text {
+        font-size: 10px;
+        min-width: 54px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- iPad縦向き時の案内 -->
+  <div class="portrait-warning">
+    <div style="font-size: 40px;">🔄</div>
+    <div style="font-size: 20px; font-weight: 800;">iPadを横向きにしてください</div>
+    <div style="font-size: 14px; color: #94a3b8;">2つの画面を大きく並べて比較するため、横画面（ランドスケープ）で使用します。</div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="toast-msg"></div>
+
+  <!-- 使い方・提出手順モーダル -->
+  <div id="helpModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2>📱 使い方と提出のしかた</h2>
+      <ol class="modal-list">
+        <li><strong>動画・画像・カメラを選ぶ：</strong>左右の枠（画面1・画面2）をタッチして動画・画像を選ぶか、<strong>「📷 カメラを起動」</strong>を押すとリアルタイムの鏡として映せます（イン/アウト切替・左右反転・カメラ録画対応）。</li>
+        <li><strong>動きや姿勢を比べる：</strong>動画の場合は「再生」「0.75倍」「0.5倍」「0.25倍」「ループ」「🪞反転」を使ってフォームを比べます。画面の上で<strong>2本指で広げると拡大</strong>、1本指で動かすと位置を調整できます。</li>
+        <li><strong>振り返りを書く：</strong>下の入力欄に「気付いたこと・課題・次に意識すること」を入力します。</li>
+        <li><strong>画面録画で提出：</strong>iPadの右上から下にスワイプして<strong>「画面録画（●）」</strong>を開始し、画面を動かしながら振り返り画面を録画します。録画を終えたら「写真」アプリから提出してください。</li>
+      </ol>
+      <button type="button" class="modal-close-btn" id="closeHelpBtn">閉じる</button>
+    </div>
+  </div>
+
+  <div class="app-container">
+    <!-- 上部〜中央：左右2つの比較表示領域 -->
+    <main class="comparison-area">
+      
+      <!-- ================= 画面 1 ================= -->
+      <section class="video-card" data-slot="1">
+        <div class="video-viewport" id="viewport1">
+          <div class="overlay-top-left">
+            <span class="slot-dot"></span>
+            <span>画面 1</span>
+            <span class="zoom-indicator" id="zoomText1">1.0x</span>
+          </div>
+          <div class="overlay-top-right">
+            <button type="button" class="btn-floating" id="resetView1">位置リセット</button>
+            <button type="button" class="btn-floating" id="selectBtn1">変更</button>
+            <button type="button" class="btn-floating" id="clearBtn1" style="display: none;">消去</button>
+          </div>
+
+          <video id="video1" class="media-element" playsinline webkit-playsinline muted loop></video>
+          <img id="image1" class="media-element" alt="画面1の画像">
+          <div class="empty-placeholder" id="placeholder1">
+            <div class="placeholder-actions">
+              <div class="plus-circle">＋</div>
+              <div class="placeholder-title">ここをタッチして動画・画像を選択</div>
+              <div class="placeholder-sub">ドラッグ＆ドロップ・貼り付けにも対応</div>
+              <button type="button" class="btn-camera-launch" id="startCamBtn1">📷 カメラを起動</button>
+            </div>
+          </div>
+          <div class="gesture-hint" id="hint1">2本指で拡大 / 1本指で移動</div>
+
+          <!-- 録画完了後の保存・比較バー -->
+          <div class="record-result-banner" id="recBanner1">
+            <span class="record-result-label">🎬 録画完了 (<span id="recDurationText1">0.0s</span>)</span>
+            <div class="record-result-actions">
+              <button type="button" class="btn-rec-action btn-rec-save" id="saveRecBtn1">💾 動画を保存</button>
+              <button type="button" class="btn-rec-action btn-rec-load" id="loadRecBtn1">▶ この画面で比較</button>
+              <button type="button" class="btn-rec-action btn-rec-dismiss" id="closeRecBtn1">✕</button>
+            </div>
+          </div>
+        </div>
+
+        <input type="file" id="fileInput1" accept="video/*,image/*" style="display: none;">
+
+        <div class="controls-panel" id="controls1">
+          <!-- 動画・画像用コントロール -->
+          <div class="video-controls-group">
+            <button type="button" class="ctrl-btn btn-play" id="playBtn1">▶ 再生</button>
+            <input type="range" class="seek-slider" id="seek1" min="0" max="1000" value="0" step="1">
+            <span class="time-text" id="time1">0.0s / 0.0s</span>
+            <button type="button" class="ctrl-btn" id="speedToggleBtn1" title="再生速度を切り替え">1.0倍</button>
+            <button type="button" class="ctrl-btn" id="videoMirrorBtn1" title="動画の左右反転">🪞</button>
+            <button type="button" class="ctrl-btn active" id="loopBtn1" title="ループ再生">🔁</button>
+            <button type="button" class="ctrl-btn" id="muteBtn1" title="消音/音声切替">🔇</button>
+          </div>
+          <!-- リアルタイムカメラ用コントロール -->
+          <div class="camera-controls-group">
+            <span class="camera-status-badge" id="camBadge1"><span class="camera-live-dot"></span><span id="camStatusText1">LIVE</span></span>
+            <div class="camera-btn-row">
+              <button type="button" class="ctrl-btn btn-record" id="recCamBtn1" title="カメラ映像を録画">● 録画</button>
+              <button type="button" class="ctrl-btn" id="flipCamBtn1" title="イン/アウトカメラ切替">🔄 切替</button>
+              <button type="button" class="ctrl-btn active" id="mirrorCamBtn1" title="左右反転（ミラー）">🪞 反転</button>
+              <button type="button" class="ctrl-btn btn-camera-stop" id="stopCamBtn1" title="カメラを停止">⏹ 停止</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 画面 2 ================= -->
+      <section class="video-card" data-slot="2">
+        <div class="video-viewport" id="viewport2">
+          <div class="overlay-top-left">
+            <span class="slot-dot"></span>
+            <span>画面 2</span>
+            <span class="zoom-indicator" id="zoomText2">1.0x</span>
+          </div>
+          <div class="overlay-top-right">
+            <button type="button" class="btn-floating" id="resetView2">位置リセット</button>
+            <button type="button" class="btn-floating" id="selectBtn2">変更</button>
+            <button type="button" class="btn-floating" id="clearBtn2" style="display: none;">消去</button>
+          </div>
+
+          <video id="video2" class="media-element" playsinline webkit-playsinline muted loop></video>
+          <img id="image2" class="media-element" alt="画面2の画像">
+          <div class="empty-placeholder" id="placeholder2">
+            <div class="placeholder-actions">
+              <div class="plus-circle">＋</div>
+              <div class="placeholder-title">ここをタッチして動画・画像を選択</div>
+              <div class="placeholder-sub">ドラッグ＆ドロップ・貼り付けにも対応</div>
+              <button type="button" class="btn-camera-launch" id="startCamBtn2">📷 カメラを起動</button>
+            </div>
+          </div>
+          <div class="gesture-hint" id="hint2">2本指で拡大 / 1本指で移動</div>
+
+          <!-- 録画完了後の保存・比較バー -->
+          <div class="record-result-banner" id="recBanner2">
+            <span class="record-result-label">🎬 録画完了 (<span id="recDurationText2">0.0s</span>)</span>
+            <div class="record-result-actions">
+              <button type="button" class="btn-rec-action btn-rec-save" id="saveRecBtn2">💾 動画を保存</button>
+              <button type="button" class="btn-rec-action btn-rec-load" id="loadRecBtn2">▶ この画面で比較</button>
+              <button type="button" class="btn-rec-action btn-rec-dismiss" id="closeRecBtn2">✕</button>
+            </div>
+          </div>
+        </div>
+
+        <input type="file" id="fileInput2" accept="video/*,image/*" style="display: none;">
+
+        <div class="controls-panel" id="controls2">
+          <!-- 動画・画像用コントロール -->
+          <div class="video-controls-group">
+            <button type="button" class="ctrl-btn btn-play" id="playBtn2">▶ 再生</button>
+            <input type="range" class="seek-slider" id="seek2" min="0" max="1000" value="0" step="1">
+            <span class="time-text" id="time2">0.0s / 0.0s</span>
+            <button type="button" class="ctrl-btn" id="speedToggleBtn2" title="再生速度を切り替え">1.0倍</button>
+            <button type="button" class="ctrl-btn" id="videoMirrorBtn2" title="動画の左右反転">🪞</button>
+            <button type="button" class="ctrl-btn active" id="loopBtn2" title="ループ再生">🔁</button>
+            <button type="button" class="ctrl-btn" id="muteBtn2" title="消音/音声切替">🔇</button>
+          </div>
+          <!-- リアルタイムカメラ用コントロール -->
+          <div class="camera-controls-group">
+            <span class="camera-status-badge" id="camBadge2"><span class="camera-live-dot"></span><span id="camStatusText2">LIVE</span></span>
+            <div class="camera-btn-row">
+              <button type="button" class="ctrl-btn btn-record" id="recCamBtn2" title="カメラ映像を録画">● 録画</button>
+              <button type="button" class="ctrl-btn" id="flipCamBtn2" title="イン/アウトカメラ切替">🔄 切替</button>
+              <button type="button" class="ctrl-btn active" id="mirrorCamBtn2" title="左右反転（ミラー）">🪞 反転</button>
+              <button type="button" class="ctrl-btn btn-camera-stop" id="stopCamBtn2" title="カメラを停止">⏹ 停止</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 下部：振り返り入力エリア -->
+    <section class="reflection-area">
+      <div class="reflection-header">
+        <div class="reflection-title">動作比較アプリ ｜ 比較やふりかえり</div>
+        <button type="button" class="btn-help-mini" id="openHelpBtn">？ 使い方・録画手順</button>
+      </div>
+      <textarea id="inputReflection" class="reflection-textarea" rows="2" placeholder="比較して気付いたことや、ふりかえりを入力してください"></textarea>
+    </section>
+  </div>
+
+  <script>
+    /**
+     * トースト通知を表示するヘルパー関数（alertの代替）
+     */
+    let toastTimer = null;
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('show');
+      }, 2200);
+    }
+
+    /**
+     * 秒数を "0.0s" 形式にフォーマットする関数
+     */
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '0.0s';
+      return sec.toFixed(1) + 's';
+    }
+
+    /**
+     * 左右それぞれの枠（画面1・画面2）の動画・画像・リアルタイムカメラを制御するクラス
+     */
+    class MediaSlotController {
+      constructor(slotNumber) {
+        this.slot = slotNumber;
+        this.viewport = document.getElementById(`viewport${slotNumber}`);
+        this.video = document.getElementById(`video${slotNumber}`);
+        this.image = document.getElementById(`image${slotNumber}`);
+        this.placeholder = document.getElementById(`placeholder${slotNumber}`);
+        this.hint = document.getElementById(`hint${slotNumber}`);
+        this.fileInput = document.getElementById(`fileInput${slotNumber}`);
+        this.controlsPanel = document.getElementById(`controls${slotNumber}`);
+
+        // 動画・画像用コントロールボタン類
+        this.playBtn = document.getElementById(`playBtn${slotNumber}`);
+        this.seekSlider = document.getElementById(`seek${slotNumber}`);
+        this.timeText = document.getElementById(`time${slotNumber}`);
+        this.speedToggleBtn = document.getElementById(`speedToggleBtn${slotNumber}`);
+        this.videoMirrorBtn = document.getElementById(`videoMirrorBtn${slotNumber}`);
+        this.loopBtn = document.getElementById(`loopBtn${slotNumber}`);
+        this.muteBtn = document.getElementById(`muteBtn${slotNumber}`);
+        this.resetViewBtn = document.getElementById(`resetView${slotNumber}`);
+        this.selectBtn = document.getElementById(`selectBtn${slotNumber}`);
+        this.clearBtn = document.getElementById(`clearBtn${slotNumber}`);
+        this.zoomText = document.getElementById(`zoomText${slotNumber}`);
+
+        // カメラ操作用ボタン類
+        this.startCamBtn = document.getElementById(`startCamBtn${slotNumber}`);
+        this.recCamBtn = document.getElementById(`recCamBtn${slotNumber}`);
+        this.flipCamBtn = document.getElementById(`flipCamBtn${slotNumber}`);
+        this.mirrorCamBtn = document.getElementById(`mirrorCamBtn${slotNumber}`);
+        this.stopCamBtn = document.getElementById(`stopCamBtn${slotNumber}`);
+        this.camStatusText = document.getElementById(`camStatusText${slotNumber}`);
+
+        // 録画完了バナー関連
+        this.recBanner = document.getElementById(`recBanner${slotNumber}`);
+        this.recDurationText = document.getElementById(`recDurationText${slotNumber}`);
+        this.saveRecBtn = document.getElementById(`saveRecBtn${slotNumber}`);
+        this.loadRecBtn = document.getElementById(`loadRecBtn${slotNumber}`);
+        this.closeRecBtn = document.getElementById(`closeRecBtn${slotNumber}`);
+
+        // メディア状態（'none' | 'video' | 'image' | 'camera'）
+        this.mediaType = 'none';
+
+        // カメラ状態（facingMode: 'user' インカメラ / 'environment' アウトカメラ）
+        this.cameraStream = null;
+        this.facingMode = 'user';
+        this.isMirrored = true;
+        this.isVideoMirrored = false;
+
+        // 録画関連ステート（Canvas経由で見えている向きのまま録画）
+        this.mediaRecorder = null;
+        this.recordCanvas = null;
+        this.recordCanvasStream = null;
+        this.recordRenderRafId = null;
+        this.recordedChunks = [];
+        this.recordedBlob = null;
+        this.recordedFileExt = 'mp4';
+        this.isRecording = false;
+        this.recordStartTime = 0;
+        this.recordTimerId = null;
+        this.lastRecordedSeconds = 0;
+
+        // 再生速度サイクル（1.0倍 → 0.75倍 → 0.5倍 → 0.25倍）
+        this.speeds = [1.0, 0.75, 0.5, 0.25];
+        this.speedIndex = 0;
+
+        // ズーム・パン（拡大縮小・表示位置）状態
+        this.scale = 1.0;
+        this.translateX = 0;
+        this.translateY = 0;
+        this.isDragging = false;
+        this.startX = 0;
+        this.startY = 0;
+        this.initialPinchDistance = 0;
+        this.initialScale = 1.0;
+
+        this.currentObjectUrl = null;
+        this.isSeeking = false;
+
+        this.bindEvents();
+      }
+
+      getActiveElement() {
+        if (this.mediaType === 'video' || this.mediaType === 'camera') return this.video;
+        if (this.mediaType === 'image') return this.image;
+        return null;
+      }
+
+      bindEvents() {
+        // ファイル選択トリガー
+        this.placeholder.addEventListener('click', (e) => {
+          if (e.target.closest('.btn-camera-launch')) return;
+          this.fileInput.click();
+        });
+        this.selectBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.fileInput.click();
+        });
+        this.clearBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.clearMedia();
+        });
+
+        // カメラ起動・切替・反転・停止・録画イベント
+        this.startCamBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.startCamera();
+        });
+        this.recCamBtn.addEventListener('click', () => {
+          this.toggleRecording();
+        });
+        this.flipCamBtn.addEventListener('click', () => {
+          this.flipCamera();
+        });
+        this.mirrorCamBtn.addEventListener('click', () => {
+          this.toggleMirror();
+        });
+        this.stopCamBtn.addEventListener('click', () => {
+          this.clearMedia();
+        });
+
+        // 録画完了バナーの操作（保存・比較読み込み・閉じる）
+        this.saveRecBtn.addEventListener('click', () => {
+          this.saveRecordedVideo();
+        });
+        this.loadRecBtn.addEventListener('click', () => {
+          this.loadRecordedVideoIntoSlot();
+        });
+        this.closeRecBtn.addEventListener('click', () => {
+          this.recBanner.classList.remove('show');
+        });
+
+        // ファイル読み込み処理（動画・画像判別）
+        this.fileInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          this.loadMediaFile(file);
+          this.fileInput.value = '';
+        });
+
+        // 再生 / 一時停止ボタン
+        this.playBtn.addEventListener('click', () => this.togglePlay());
+
+        // 動画メタデータ読み込み完了時
+        this.video.addEventListener('loadedmetadata', () => {
+          if (this.mediaType !== 'video') return;
+          this.updateTimeDisplay();
+          this.video.playbackRate = this.speeds[this.speedIndex];
+        });
+
+        // 再生位置の更新
+        this.video.addEventListener('timeupdate', () => {
+          if (this.mediaType !== 'video') return;
+          if (!this.isSeeking && this.video.duration > 0) {
+            const progress = Math.round((this.video.currentTime / this.video.duration) * 1000);
+            this.seekSlider.value = progress;
+            this.updateTimeDisplay();
+          }
+        });
+
+        // 再生状態に応じたボタン表示更新
+        this.video.addEventListener('play', () => {
+          if (this.mediaType === 'video') {
+            this.playBtn.textContent = '⏸ 停止';
+          }
+        });
+        this.video.addEventListener('pause', () => {
+          if (this.mediaType === 'video') {
+            this.playBtn.textContent = '▶ 再生';
+          }
+        });
+        this.video.addEventListener('ended', () => {
+          if (this.mediaType === 'video' && !this.video.loop) {
+            this.playBtn.textContent = '▶ 再生';
+          }
+        });
+
+        // シークバー操作
+        this.seekSlider.addEventListener('input', () => {
+          if (this.mediaType !== 'video') return;
+          this.isSeeking = true;
+          if (this.video.duration > 0) {
+            const targetTime = (this.seekSlider.value / 1000) * this.video.duration;
+            this.video.currentTime = targetTime;
+            this.updateTimeDisplay();
+          }
+        });
+        this.seekSlider.addEventListener('change', () => {
+          this.isSeeking = false;
+        });
+
+        // 再生速度切替
+        this.speedToggleBtn.addEventListener('click', () => {
+          if (this.mediaType !== 'video') return;
+          this.speedIndex = (this.speedIndex + 1) % this.speeds.length;
+          const newRate = this.speeds[this.speedIndex];
+          this.video.playbackRate = newRate;
+          const label = newRate === 1.0 ? '1.0倍' : `${newRate}倍`;
+          this.speedToggleBtn.textContent = label;
+          if (newRate !== 1.0) {
+            this.speedToggleBtn.classList.add('active');
+          } else {
+            this.speedToggleBtn.classList.remove('active');
+          }
+          showToast(`画面${this.slot}：再生速度 ${label}`);
+        });
+
+        // 動画・画像の左右反転切替
+        this.videoMirrorBtn.addEventListener('click', () => {
+          if (this.mediaType !== 'video' && this.mediaType !== 'image') return;
+          this.isVideoMirrored = !this.isVideoMirrored;
+          this.videoMirrorBtn.classList.toggle('active', this.isVideoMirrored);
+          this.applyTransform();
+          showToast(`画面${this.slot}：左右反転 ${this.isVideoMirrored ? 'ON' : 'OFF'}`);
+        });
+
+        // ループ再生切替
+        this.loopBtn.addEventListener('click', () => {
+          if (this.mediaType !== 'video') return;
+          this.video.loop = !this.video.loop;
+          this.loopBtn.classList.toggle('active', this.video.loop);
+          showToast(`画面${this.slot}：ループ再生 ${this.video.loop ? 'ON' : 'OFF'}`);
+        });
+
+        // 消音 / 音声切替
+        this.muteBtn.addEventListener('click', () => {
+          if (this.mediaType !== 'video') return;
+          this.video.muted = !this.video.muted;
+          this.muteBtn.textContent = this.video.muted ? '🔇' : '🔊';
+          this.muteBtn.classList.toggle('active', !this.video.muted);
+          showToast(
+            this.video.muted
+              ? `画面${this.slot}：消音（同時再生可能）`
+              : `画面${this.slot}：音声ON（※iPadでは片方のみ再生される場合があります）`
+          );
+        });
+
+        // ズーム・位置リセットボタン
+        this.resetViewBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.resetTransform();
+          showToast(`画面${this.slot}：表示位置をリセットしました`);
+        });
+
+        // タッチ＆マウスによる拡大縮小（ピンチ）・位置移動（パン）操作
+        this.setupGestures();
+
+        // ドラッグ＆ドロップおよびペースト読み込みの設定
+        this.setupDragAndPaste();
+      }
+
+      setupDragAndPaste() {
+        // ドラッグ＆ドロップ対応（iPad Split View / Slide Over / PC）
+        ['dragenter', 'dragover'].forEach((eventName) => {
+          this.viewport.addEventListener(eventName, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.viewport.classList.add('drag-over');
+          });
+        });
+
+        ['dragleave', 'drop'].forEach((eventName) => {
+          this.viewport.addEventListener(eventName, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.viewport.classList.remove('drag-over');
+          });
+        });
+
+        this.viewport.addEventListener('drop', (e) => {
+          const files = e.dataTransfer && e.dataTransfer.files;
+          if (files && files.length > 0) {
+            const file = files[0];
+            if (file.type.startsWith('video/') || file.type.startsWith('image/')) {
+              this.loadMediaFile(file);
+            } else {
+              showToast('動画または画像ファイルをドロップしてください');
+            }
+          }
+        });
+
+        // クリックやタップで最後の操作対象スロットを記録（ペースト先の判定用）
+        this.viewport.addEventListener('pointerdown', () => {
+          window.activeMediaSlot = this;
+        });
+      }
+
+      loadMediaFile(file) {
+        try {
+          this.stopCameraStream();
+          this.recBanner.classList.remove('show');
+          if (this.currentObjectUrl) {
+            URL.revokeObjectURL(this.currentObjectUrl);
+          }
+          this.currentObjectUrl = URL.createObjectURL(file);
+
+          // 既存メディアのリセット
+          this.video.pause();
+          this.video.srcObject = null;
+          this.video.removeAttribute('src');
+          this.video.load();
+          this.video.style.display = 'none';
+          this.image.removeAttribute('src');
+          this.image.style.display = 'none';
+
+          const isImage = file.type.startsWith('image/');
+
+          if (isImage) {
+            // 画像モード
+            this.mediaType = 'image';
+            this.image.src = this.currentObjectUrl;
+            this.image.style.display = 'block';
+            this.controlsPanel.classList.remove('is-camera-mode');
+            this.controlsPanel.classList.add('is-image-mode');
+            this.playBtn.textContent = '🖼 画像';
+            this.timeText.textContent = '静止画';
+            this.seekSlider.value = 0;
+            showToast(`画面${this.slot}：画像を読み込みました`);
+          } else {
+            // 動画モード
+            this.mediaType = 'video';
+            this.video.muted = true;
+            this.muteBtn.textContent = '🔇';
+            this.muteBtn.classList.remove('active');
+            this.video.src = this.currentObjectUrl;
+            this.video.style.display = 'block';
+            this.controlsPanel.classList.remove('is-image-mode', 'is-camera-mode');
+            this.video.playbackRate = this.speeds[this.speedIndex];
+            this.playBtn.textContent = '▶ 再生';
+            this.timeText.textContent = '0.0s / 0.0s';
+            this.seekSlider.value = 0;
+            showToast(`画面${this.slot}：動画を読み込みました`);
+          }
+
+          this.placeholder.style.display = 'none';
+          this.hint.style.display = 'block';
+          this.clearBtn.style.display = 'inline-block';
+          this.isVideoMirrored = false;
+          this.videoMirrorBtn.classList.remove('active');
+          this.resetTransform();
+        } catch (err) {
+          showToast('ファイルの読み込みに失敗しました');
+        }
+      }
+
+      /**
+       * カメラストリームを安全に停止して解放する
+       */
+      stopCameraStream() {
+        if (this.isRecording && this.mediaRecorder) {
+          try {
+            this.mediaRecorder.stop();
+          } catch (e) {}
+        }
+        this.stopRecordCanvasLoop();
+        this.resetRecordingUI();
+        if (this.cameraStream) {
+          this.cameraStream.getTracks().forEach((track) => track.stop());
+          this.cameraStream = null;
+        }
+        if (this.video.srcObject) {
+          this.video.srcObject = null;
+        }
+      }
+
+      /**
+       * 録画用Canvas描画ループとストリームを解放する
+       */
+      stopRecordCanvasLoop() {
+        if (this.recordRenderRafId) {
+          cancelAnimationFrame(this.recordRenderRafId);
+          this.recordRenderRafId = null;
+        }
+        if (this.recordCanvasStream) {
+          this.recordCanvasStream.getTracks().forEach((track) => track.stop());
+          this.recordCanvasStream = null;
+        }
+        this.recordCanvas = null;
+      }
+
+      /**
+       * 録画の開始・停止を切り替える
+       */
+      toggleRecording() {
+        if (this.mediaType !== 'camera' || !this.cameraStream) return;
+        if (this.isRecording) {
+          this.stopRecording();
+        } else {
+          this.startRecording();
+        }
+      }
+
+      /**
+       * カメラ映像の録画を開始する（画面に見えている左右の向きのままCanvas経由で録画）
+       */
+      startRecording() {
+        if (typeof MediaRecorder === 'undefined') {
+          showToast('このブラウザはアプリ内録画に対応していません。iPadの画面録画をご利用ください');
+          return;
+        }
+
+        try {
+          this.recBanner.classList.remove('show');
+          this.stopRecordCanvasLoop();
+          this.recordedChunks = [];
+          this.recordedBlob = null;
+
+          // カメラの元解像度に合わせてオフスクリーンCanvasを作成
+          const vw = this.video.videoWidth || 1280;
+          const vh = this.video.videoHeight || 720;
+          const canvas = document.createElement('canvas');
+          canvas.width = vw;
+          canvas.height = vh;
+          const ctx = canvas.getContext('2d');
+          this.recordCanvas = canvas;
+
+          // 画面プレビューの左右反転（isMirrored）と同じ向きで毎フレーム描画
+          const renderFrame = () => {
+            if (!this.recordCanvas) return;
+            ctx.save();
+            ctx.clearRect(0, 0, vw, vh);
+            if (this.isMirrored) {
+              ctx.translate(vw, 0);
+              ctx.scale(-1, 1);
+            }
+            ctx.drawImage(this.video, 0, 0, vw, vh);
+            ctx.restore();
+            this.recordRenderRafId = requestAnimationFrame(renderFrame);
+          };
+          renderFrame();
+
+          const streamToRecord = canvas.captureStream ? canvas.captureStream(30) : this.cameraStream;
+          this.recordCanvasStream = canvas.captureStream ? streamToRecord : null;
+
+          // iPad Safariはmp4、Chrome等はwebmを優先選択
+          const mimeCandidates = [
+            { mime: 'video/mp4', ext: 'mp4' },
+            { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+            { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+            { mime: 'video/webm', ext: 'webm' }
+          ];
+          let selectedOption = null;
+          for (const candidate of mimeCandidates) {
+            if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(candidate.mime)) {
+              selectedOption = candidate;
+              break;
+            }
+          }
+
+          const options = selectedOption ? { mimeType: selectedOption.mime } : undefined;
+          this.recordedFileExt = selectedOption ? selectedOption.ext : 'mp4';
+
+          this.mediaRecorder = new MediaRecorder(streamToRecord, options);
+
+          this.mediaRecorder.ondataavailable = (event) => {
+            if (event.data && event.data.size > 0) {
+              this.recordedChunks.push(event.data);
+            }
+          };
+
+          this.mediaRecorder.onstop = () => {
+            this.stopRecordCanvasLoop();
+            this.resetRecordingUI();
+            if (this.recordedChunks.length > 0) {
+              const blobType = selectedOption ? selectedOption.mime : 'video/mp4';
+              this.recordedBlob = new Blob(this.recordedChunks, { type: blobType });
+              this.recDurationText.textContent = `${this.lastRecordedSeconds.toFixed(1)}s`;
+              this.recBanner.classList.add('show');
+              showToast(`画面${this.slot}：録画完了！画面と同じ向きで保存・比較できます`);
+            }
+          };
+
+          this.mediaRecorder.start(250);
+          this.isRecording = true;
+          this.recordStartTime = Date.now();
+          this.lastRecordedSeconds = 0;
+
+          this.recCamBtn.classList.add('is-recording');
+          this.recCamBtn.textContent = '⏹ 終了';
+          this.camStatusText.textContent = 'REC 0.0s';
+
+          // イン・アウト切替ボタンは録画中ロック
+          this.flipCamBtn.disabled = true;
+          this.flipCamBtn.style.opacity = '0.45';
+
+          this.recordTimerId = setInterval(() => {
+            this.lastRecordedSeconds = (Date.now() - this.recordStartTime) / 1000;
+            this.camStatusText.textContent = `REC ${this.lastRecordedSeconds.toFixed(1)}s`;
+          }, 100);
+
+          showToast(`画面${this.slot}：録画を開始しました（見えている向きのまま録画されます）`);
+        } catch (err) {
+          this.stopRecordCanvasLoop();
+          this.resetRecordingUI();
+          showToast('録画を開始できませんでした');
+        }
+      }
+
+      /**
+       * カメラ映像の録画を停止する
+       */
+      stopRecording() {
+        if (!this.isRecording || !this.mediaRecorder) return;
+        try {
+          if (this.mediaRecorder.state !== 'inactive') {
+            this.mediaRecorder.stop();
+          }
+        } catch (err) {
+          this.resetRecordingUI();
+        }
+      }
+
+      /**
+       * 録画中のタイマーやボタン表示を初期状態へ戻す
+       */
+      resetRecordingUI() {
+        this.isRecording = false;
+        if (this.recordTimerId) {
+          clearInterval(this.recordTimerId);
+          this.recordTimerId = null;
+        }
+        this.recCamBtn.classList.remove('is-recording');
+        this.recCamBtn.textContent = '● 録画';
+        this.camStatusText.textContent = 'LIVE';
+        this.flipCamBtn.disabled = false;
+        this.flipCamBtn.style.opacity = '1';
+      }
+
+      /**
+       * 録画した動画をiPadの共有シート（ビデオを保存）またはダウンロードで保存する
+       */
+      async saveRecordedVideo() {
+        if (!this.recordedBlob) {
+          showToast('保存できる録画データがありません');
+          return;
+        }
+
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const fileName = `dance_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.${this.recordedFileExt}`;
+        const file = new File([this.recordedBlob], fileName, { type: this.recordedBlob.type || 'video/mp4' });
+
+        // iPad Safari等でWeb Share API（ファイル共有）が使える場合は「ビデオを保存」メニューを開く
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: 'ダンス練習録画'
+            });
+            showToast('共有メニューから「ビデオを保存」を選ぶと写真アプリに入ります');
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') {
+              return;
+            }
+          }
+        }
+
+        // フォールバック：標準のファイルダウンロード
+        const url = URL.createObjectURL(this.recordedBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast('動画ファイルを保存しました');
+      }
+
+      /**
+       * 録画した動画をそのままこの画面（スロット）に読み込んでスロー再生比較に移る
+       */
+      loadRecordedVideoIntoSlot() {
+        if (!this.recordedBlob) {
+          showToast('読み込める録画データがありません');
+          return;
+        }
+        const file = new File([this.recordedBlob], `recorded.${this.recordedFileExt}`, {
+          type: this.recordedBlob.type || 'video/mp4'
+        });
+        this.loadMediaFile(file);
+        showToast(`画面${this.slot}：録画した動画を読み込みました（スロー再生で比較できます）`);
+      }
+
+      /**
+       * リアルタイムカメラを起動する
+       */
+      async startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('この環境ではカメラを利用できません（HTTPS通信が必要です）');
+          return;
+        }
+
+        try {
+          this.stopCameraStream();
+          this.recBanner.classList.remove('show');
+          if (this.currentObjectUrl) {
+            URL.revokeObjectURL(this.currentObjectUrl);
+            this.currentObjectUrl = null;
+          }
+
+          const constraints = {
+            audio: false,
+            video: {
+              facingMode: { ideal: this.facingMode }
+            }
+          };
+
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          this.cameraStream = stream;
+
+          // 既存メディアのリセット
+          this.video.pause();
+          this.video.removeAttribute('src');
+          this.video.srcObject = stream;
+          this.video.muted = true;
+          this.video.style.display = 'block';
+
+          this.image.removeAttribute('src');
+          this.image.style.display = 'none';
+
+          this.mediaType = 'camera';
+          this.controlsPanel.classList.remove('is-image-mode');
+          this.controlsPanel.classList.add('is-camera-mode');
+          this.mirrorCamBtn.classList.toggle('active', this.isMirrored);
+
+          this.placeholder.style.display = 'none';
+          this.hint.style.display = 'block';
+          this.clearBtn.style.display = 'inline-block';
+          this.resetTransform();
+
+          await this.video.play();
+          const modeLabel = this.facingMode === 'user' ? 'インカメラ（鏡表示）' : 'アウトカメラ';
+          showToast(`画面${this.slot}：${modeLabel}を起動しました`);
+        } catch (err) {
+          showToast('カメラを起動できませんでした（カメラのアクセス許可を確認してください）');
+        }
+      }
+
+      /**
+       * インカメラとアウトカメラを切り替える
+       */
+      async flipCamera() {
+        if (this.mediaType !== 'camera') return;
+        this.facingMode = this.facingMode === 'user' ? 'environment' : 'user';
+        // インカメラ時は自動的にミラーON、アウトカメラ時はミラーOFFに最適化
+        this.isMirrored = (this.facingMode === 'user');
+        this.mirrorCamBtn.classList.toggle('active', this.isMirrored);
+        await this.startCamera();
+      }
+
+      /**
+       * カメラ映像の左右反転（ミラー表示）を切り替える
+       */
+      toggleMirror() {
+        if (this.mediaType !== 'camera') return;
+        this.isMirrored = !this.isMirrored;
+        this.mirrorCamBtn.classList.toggle('active', this.isMirrored);
+        this.applyTransform();
+        showToast(`画面${this.slot}：左右反転 ${this.isMirrored ? 'ON（鏡表示）' : 'OFF'}`);
+      }
+
+      clearMedia() {
+        if (this.mediaType === 'none') return;
+        const wasCamera = (this.mediaType === 'camera');
+        this.stopCameraStream();
+        this.recBanner.classList.remove('show');
+        if (this.currentObjectUrl) {
+          URL.revokeObjectURL(this.currentObjectUrl);
+          this.currentObjectUrl = null;
+        }
+        this.video.pause();
+        this.video.srcObject = null;
+        this.video.removeAttribute('src');
+        this.video.load();
+        this.video.style.display = 'none';
+
+        this.image.removeAttribute('src');
+        this.image.style.display = 'none';
+
+        this.mediaType = 'none';
+        this.isVideoMirrored = false;
+        this.videoMirrorBtn.classList.remove('active');
+        this.controlsPanel.classList.remove('is-image-mode', 'is-camera-mode');
+        this.playBtn.textContent = '▶ 再生';
+        this.timeText.textContent = '0.0s / 0.0s';
+        this.seekSlider.value = 0;
+
+        this.placeholder.style.display = 'flex';
+        this.hint.style.display = 'none';
+        this.clearBtn.style.display = 'none';
+        this.resetTransform();
+        showToast(wasCamera ? `画面${this.slot}：カメラを停止しました` : `画面${this.slot}：メディアを消去しました`);
+      }
+
+      togglePlay() {
+        if (this.mediaType === 'none') {
+          this.fileInput.click();
+          return;
+        }
+        if (this.mediaType === 'image' || this.mediaType === 'camera') return;
+
+        if (this.video.paused) {
+          this.video.play().catch(() => {
+            showToast('再生できませんでした。もう一度タップしてください');
+          });
+        } else {
+          this.video.pause();
+        }
+      }
+
+      updateTimeDisplay() {
+        const cur = formatTime(this.video.currentTime);
+        const dur = formatTime(this.video.duration);
+        this.timeText.textContent = `${cur} / ${dur}`;
+      }
+
+      applyTransform() {
+        const target = this.getActiveElement();
+        if (target) {
+          const shouldMirror = (this.mediaType === 'camera') ? this.isMirrored : this.isVideoMirrored;
+          const scaleX = shouldMirror ? -this.scale : this.scale;
+          target.style.transform = `translate(${this.translateX}px, ${this.translateY}px) scale(${scaleX}, ${this.scale})`;
+        }
+        this.zoomText.textContent = `${this.scale.toFixed(1)}x`;
+      }
+
+      resetTransform() {
+        this.scale = 1.0;
+        this.translateX = 0;
+        this.translateY = 0;
+        this.applyTransform();
+      }
+
+      getPinchDistance(touches) {
+        const dx = touches[0].clientX - touches[1].clientX;
+        const dy = touches[0].clientY - touches[1].clientY;
+        return Math.hypot(dx, dy);
+      }
+
+      setupGestures() {
+        // タッチ操作（2本指ピンチ拡大＆1本指パン移動）
+        this.viewport.addEventListener('touchstart', (e) => {
+          if (this.mediaType === 'none') return;
+          if (e.touches.length === 2) {
+            e.preventDefault();
+            this.isDragging = false;
+            this.initialPinchDistance = this.getPinchDistance(e.touches);
+            this.initialScale = this.scale;
+          } else if (e.touches.length === 1) {
+            this.isDragging = true;
+            this.startX = e.touches[0].clientX - this.translateX;
+            this.startY = e.touches[0].clientY - this.translateY;
+          }
+        }, { passive: false });
+
+        this.viewport.addEventListener('touchmove', (e) => {
+          if (this.mediaType === 'none') return;
+          if (e.touches.length === 2 && this.initialPinchDistance > 0) {
+            e.preventDefault();
+            const currentDist = this.getPinchDistance(e.touches);
+            const ratio = currentDist / this.initialPinchDistance;
+            this.scale = Math.min(4.0, Math.max(1.0, this.initialScale * ratio));
+            if (this.scale === 1.0) {
+              this.translateX = 0;
+              this.translateY = 0;
+            }
+            this.applyTransform();
+          } else if (e.touches.length === 1 && this.isDragging && this.scale > 1.0) {
+            e.preventDefault();
+            this.translateX = e.touches[0].clientX - this.startX;
+            this.translateY = e.touches[0].clientY - this.startY;
+            this.applyTransform();
+          }
+        }, { passive: false });
+
+        this.viewport.addEventListener('touchend', (e) => {
+          if (e.touches.length < 2) {
+            this.initialPinchDistance = 0;
+          }
+          if (e.touches.length === 0) {
+            this.isDragging = false;
+          }
+        });
+
+        // PCブラウザ確認用（マウスホイール拡大＆ドラッグ移動）
+        this.viewport.addEventListener('wheel', (e) => {
+          if (this.mediaType === 'none') return;
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.2 : -0.2;
+          this.scale = Math.min(4.0, Math.max(1.0, this.scale + delta));
+          if (this.scale === 1.0) {
+            this.translateX = 0;
+            this.translateY = 0;
+          }
+          this.applyTransform();
+        }, { passive: false });
+
+        this.viewport.addEventListener('mousedown', (e) => {
+          if (this.mediaType === 'none' || e.target.closest('button')) return;
+          this.isDragging = true;
+          this.startX = e.clientX - this.translateX;
+          this.startY = e.clientY - this.translateY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!this.isDragging || this.scale <= 1.0) return;
+          this.translateX = e.clientX - this.startX;
+          this.translateY = e.clientY - this.startY;
+          this.applyTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+          this.isDragging = false;
+        });
+      }
+    }
+
+    /**
+     * 画面の実際の表示高さ（window.innerHeight）に1px単位で自動フィットさせる関数
+     */
+    function fitViewportHeight() {
+      const container = document.querySelector('.app-container');
+      if (container && window.innerHeight > 0) {
+        container.style.height = `${window.innerHeight}px`;
+      }
+    }
+
+    /**
+     * アプリ初期化処理
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      fitViewportHeight();
+      window.addEventListener('resize', fitViewportHeight);
+      window.addEventListener('orientationchange', () => {
+        setTimeout(fitViewportHeight, 100);
+      });
+
+      const slot1 = new MediaSlotController(1);
+      const slot2 = new MediaSlotController(2);
+      window.activeMediaSlot = slot1;
+
+      // ページ離脱時にカメラストリームを解放
+      window.addEventListener('beforeunload', () => {
+        slot1.stopCameraStream();
+        slot2.stopCameraStream();
+      });
+
+      // クリップボードからのペースト（貼り付け）対応
+      window.addEventListener('paste', (e) => {
+        // 振り返りテキストエリアへの文字ペースト時は妨げない
+        if (document.activeElement && document.activeElement.tagName === 'TEXTAREA') {
+          return;
+        }
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.type.startsWith('image/') || item.type.startsWith('video/')) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              // まだ読み込んでいない枠を優先し、両方読み込み済みなら最後に触れた枠へ貼り付け
+              let targetSlot = window.activeMediaSlot || slot1;
+              if (slot1.mediaType === 'none' && slot2.mediaType !== 'none') {
+                targetSlot = slot1;
+              } else if (slot2.mediaType === 'none' && slot1.mediaType !== 'none') {
+                targetSlot = slot2;
+              }
+              targetSlot.loadMediaFile(file);
+              break;
+            }
+          }
+        }
+      });
+
+      // 使い方モーダル制御
+      const helpModal = document.getElementById('helpModal');
+      document.getElementById('openHelpBtn').addEventListener('click', () => {
+        helpModal.classList.add('open');
+      });
+      document.getElementById('closeHelpBtn').addEventListener('click', () => {
+        helpModal.classList.remove('open');
+      });
+      helpModal.addEventListener('click', (e) => {
+        if (e.target === helpModal) helpModal.classList.remove('open');
+      });
+
+      setupOfflineSupport();
+    });
+
+    /**
+     * 単一ファイル構成でオフラインキャッシュを実現するService Worker設定
+     */
+    function setupOfflineSupport() {
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+        const swCode = `
+          const CACHE_NAME = 'motion-compare-app-v3';
+          self.addEventListener('install', (event) => {
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.addAll([self.registration.scope]))
+            );
+            self.skipWaiting();
+          });
+          self.addEventListener('activate', (event) => {
+            event.waitUntil(self.clients.claim());
+          });
+          self.addEventListener('fetch', (event) => {
+            event.respondWith(
+              caches.match(event.request).then((cached) => cached || fetch(event.request))
+            );
+          });
+        `;
+        try {
+          const blob = new Blob([swCode], { type: 'application/javascript' });
+          const swUrl = URL.createObjectURL(blob);
+          navigator.serviceWorker.register(swUrl).catch(() => {});
+        } catch (e) {}
+      }
+    }
+  </script>
+</body>
+</html>
